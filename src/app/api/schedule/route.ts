@@ -26,19 +26,32 @@ export async function GET() {
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const { url, time, emailSettings, email } = body;
+    let { url, time, emailSettings, email } = body;
 
     if (!url || !time) {
       return NextResponse.json({ error: 'URL and Time are required' }, { status: 400 });
     }
 
+    // Normalise: strip spaces and ensure a protocol prefix
+    url = url.trim().replace(/\s+/g, '');
+    if (!/^https?:\/\//i.test(url)) {
+      url = 'https://' + url;
+    }
+
+    // Determine if this is an ad-hoc (immediate) run:
+    // If the scheduled time is within 10 seconds of now it's ad-hoc.
+    const scheduledMs = new Date(time).getTime();
+    const isAdHoc = Math.abs(Date.now() - scheduledMs) < 10_000;
+
     const newSchedule = {
       id: Math.random().toString(36).substring(2, 9),
       url,
       time,
+      adHoc: isAdHoc,
       emailSettings,
       email,
       status: 'pending',
+      resultMessage: null,
       createdAt: new Date().toISOString()
     };
 

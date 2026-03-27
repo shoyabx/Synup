@@ -8,7 +8,9 @@ type Schedule = {
   emailSettings: 'random' | 'specific';
   email: string | null;
   time: string;
+  adHoc?: boolean;
   status: 'pending' | 'completed' | 'failed';
+  resultMessage?: string | null;
 };
 
 export default function Home() {
@@ -22,6 +24,8 @@ export default function Home() {
 
   useEffect(() => {
     fetchSchedules();
+    const interval = setInterval(fetchSchedules, 3000);
+    return () => clearInterval(interval);
   }, []);
 
   const fetchSchedules = async () => {
@@ -36,15 +40,23 @@ export default function Home() {
     }
   };
 
-  const handleScheduleSubmit = async (e: React.FormEvent) => {
+  const handleScheduleSubmit = async (e: React.FormEvent, isAdHoc = false) => {
     e.preventDefault();
+    if (url.trim().includes(' ')) {
+      setStatusMsg({ type: "error", text: "URL cannot contain spaces." });
+      return;
+    }
+    
     setIsLoading(true);
     setStatusMsg(null);
 
     try {
+      // For ad-hoc, we set time to current ISO string
+      const payloadTime = isAdHoc ? new Date().toISOString() : time;
+
       const payload = {
-        url,
-        time,
+        url: url.trim(),
+        time: payloadTime,
         emailSettings,
         email: emailSettings === 'specific' ? email : null,
       };
@@ -56,11 +68,13 @@ export default function Home() {
       });
 
       if (res.ok) {
-        setStatusMsg({ type: "success", text: "Successfully scheduled automated sign-up!" });
+        setStatusMsg({ type: "success", text: isAdHoc ? "Successfully started ad-hoc run!" : "Successfully scheduled automated sign-up!" });
         const newSchedule = await res.json();
-        setSchedules([newSchedule.data, ...schedules]);
-        setUrl("");
-        setTime("");
+        setSchedules(prev => [newSchedule.data, ...prev]);
+        if (!isAdHoc) {
+          setUrl("");
+          setTime("");
+        }
       } else {
         const err = await res.json();
         setStatusMsg({ type: "error", text: err.error || "Failed to schedule." });
@@ -78,12 +92,12 @@ export default function Home() {
       <h1>Synup Automator</h1>
       <p className="subtitle">Schedule automated website registrations powered by OpenClaw</p>
 
-      <form onSubmit={handleScheduleSubmit}>
+      <form onSubmit={(e) => handleScheduleSubmit(e, false)}>
         <div className="form-group">
           <label>Target URL</label>
           <input 
-            type="url" 
-            placeholder="https://example.com/signup" 
+            type="text" 
+            placeholder="example.com/signup" 
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             required
@@ -120,16 +134,26 @@ export default function Home() {
         <div className="form-group">
           <label>Schedule Time (Local)</label>
           <input 
-            type="time" 
+            type="datetime-local" 
             value={time}
             onChange={(e) => setTime(e.target.value)}
-            required
           />
         </div>
 
-        <button type="submit" className="btn-primary" disabled={isLoading}>
-          {isLoading ? 'Scheduling...' : 'Set Schedule'}
-        </button>
+        <div style={{ display: 'flex', gap: '1rem', marginTop: '1rem' }}>
+          <button type="submit" className="btn-primary" disabled={isLoading || !time} style={{ flex: 1 }}>
+            {isLoading ? 'Scheduling...' : 'Set Schedule'}
+          </button>
+          <button 
+            type="button" 
+            className="btn-primary" 
+            style={{ flex: 1, backgroundColor: '#3b82f6', borderColor: '#2563eb' }} 
+            onClick={(e) => handleScheduleSubmit(e as any, true)}
+            disabled={isLoading}
+          >
+            Run Now
+          </button>
+        </div>
 
         {statusMsg && (
           <div className={`status ${statusMsg.type}`}>
@@ -142,19 +166,32 @@ export default function Home() {
         <div className="schedules-section">
           <h2>Your Schedules</h2>
           <div className="schedule-list">
-            {schedules.map((s) => (
-              <div key={s.id} className="schedule-item">
-                <div className="schedule-info">
-                  <span className="schedule-url">{new URL(s.url).hostname}</span>
-                  <span className="schedule-time">Scheduled for {s.time}</span>
+            {schedules.map((s) => {
+              let displayUrl = s.url;
+              try { displayUrl = new URL(s.url).hostname; } catch {}
+              const isAdHoc = s.adHoc;
+              const scheduledAt = isAdHoc
+                ? 'Ad-hoc run'
+                : new Date(s.time).toLocaleString();
+              return (
+                <div key={s.id} className="schedule-item">
+                  <div className="schedule-info">
+                    <span className="schedule-url">{displayUrl}</span>
+                    <span className="schedule-time">{scheduledAt}</span>
+                    {s.resultMessage && (
+                      <span style={{ fontSize: '0.78rem', color: '#94a3b8', marginTop: '2px' }}>
+                        {s.resultMessage}
+                      </span>
+                    )}
+                  </div>
+                  <div className="schedule-status" style={{
+                    color: s.status === 'completed' ? '#34d399' : s.status === 'failed' ? '#f87171' : '#c4b5fd'
+                  }}>
+                    {s.status.toUpperCase()}
+                  </div>
                 </div>
-                <div className="schedule-status" style={{
-                  color: s.status === 'completed' ? '#34d399' : s.status === 'failed' ? '#f87171' : '#c4b5fd'
-                }}>
-                  {s.status.toUpperCase()}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
